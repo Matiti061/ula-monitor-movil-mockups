@@ -1,0 +1,8 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    // El código se escribe estilo JavaScript (como en las clases): sin el modo estricto
+    // el editor no marca en rojo los props sin tipos, pero sigue avisando de errores reales
+    "strict": false
+  }
+}

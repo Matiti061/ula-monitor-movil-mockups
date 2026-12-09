@@ -1,0 +1,47 @@
+# Dependencias
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Carpetas nativas generadas
+/ios
+/android
+.kotlin/
+
+# Metro
+.metro-health-check*
+
+# Logs
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.log*
+
+# Claves y certificados
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+*.pem
+
+# Variables de entorno locales
+.env*.local
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# TypeScript
+*.tsbuildinfo
+
+# Configuración local de herramientas
+.claude/
+
+# Presentaciones de las clases (12-react-native.pdf, 13-..., 14-...)
+/[0-9][0-9]-*.pdf
