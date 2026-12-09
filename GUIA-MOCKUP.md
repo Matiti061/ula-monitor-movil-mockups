@@ -3,7 +3,8 @@
 Esta guía responde dos preguntas: **dónde está lo de Tailwind (NativeWind) y el resto** y **qué hay que hacer para usar el mockup en `ULA_MONITORS_movil`**.
 
 - Demo para ver el mockup en el navegador: https://matiti061.github.io/ula-monitor-movil-mockups/
-- Usuario de prueba: `tecnico` / `ula2026` (hay otro, `admin`, que sirve para ver el error de "sin permiso").
+- La app ya está **conectada a la API real** (si existe `.env` con la URL) y usa datos falsos si no existe. Ver la sección 6.
+- En la demo (datos falsos) el usuario de prueba es `tecnico` / `ula2026` (hay otro, `admin`, para ver el error de "sin permiso").
 - Todo el código fuente es el mockup. En el repositorio de GitHub, la carpeta `docs/` solo contiene la versión web ya compilada para GitHub Pages: **no hay que tocarla ni copiarla**.
 
 ---
@@ -65,8 +66,12 @@ navigation/AppNavigator.tsx   TODA la navegación: Login -> Tabs -> Stacks de ca
 screens/                      Una pantalla por archivo (7)
 components/                   Piezas reutilizables (17): BottomSheet, Fab, BarraTabs, tarjetas, chips...
 context/                      Sesión, datos compartidos y snackbar (React Context + Hooks)
-data/mockApi.ts               Backend FALSO (se reemplaza por la API real)
-utils/                        colores.ts, format.ts (estados, fechas, números, orden), useAhora.ts
+data/config.ts                Lee la URL del .env: API real o datos falsos
+data/api.ts                   Punto único de acceso (exporta la API real o el mock)
+data/apiReal.ts               Cliente de la API real (fetch + JWT + paginación + tiempo límite)
+data/mockApi.ts               Datos falsos con las mismas funciones
+utils/                        colores.ts, format.ts (estados, fechas, números, orden), useAhora.ts,
+                              almacen.ts (sesión guardada en el teléfono)
 assets/logo.png               Logo de ULA Monitor
 ```
 
@@ -131,7 +136,7 @@ El repo del grupo **ya tiene la misma base** (Expo 58 + NativeWind + React Navig
 
 5. **TypeScript:** el repo del grupo tiene `"strict": true`. El mockup está escrito estilo JavaScript (sin tipos, como en clases), así que el editor va a marcar en rojo los `props` de los componentes. La app corre igual. Opciones: poner `"strict": false` (como el mockup) o ir tipando de a poco.
 
-6. **Quitar lo que es solo del mockup:** el recuadro "Modo demo" del final de `LoginScreen.tsx` y la carpeta `data/`.
+6. **Lo que es solo de la demo:** el recuadro "Modo demo" del login ya se oculta solo cuando hay API real. `data/mockApi.ts` se puede borrar si no quieren el modo de datos falsos (entonces `data/api.ts` exportaría solo `apiReal`).
 
 ---
 
@@ -139,33 +144,47 @@ El repo del grupo **ya tiene la misma base** (Expo 58 + NativeWind + React Navig
 
 | Mockup | Repo del grupo | Qué hacer |
 | --- | --- | --- |
-| `data/mockApi.ts` | `hooks/useInterventions.ts`, `useSites.ts`, `useSensors.ts`, `config/api.ts` | La API real. El mockup lee todo desde `context/DatosContext.tsx`: ahí se cambian las llamadas `api.*` por los hooks. |
-| `context/SesionContext.tsx` | `hooks/UseAuth.ts` + `components/Login.tsx` (`LoginController`) | El grupo ya tiene la sesión funcionando (guarda el token y la restaura). El `LoginScreen` del mockup puede recibir `state` igual que el `LoginScreen` actual de `App.tsx` (`state.username`, `state.setUsername`, `state.submitLogin`, `state.isLoading`, `state.error`). |
+| `data/apiReal.ts` + `context/DatosContext.tsx` | `hooks/useInterventions.ts`, `useSites.ts`, `useSensors.ts`, `config/api.ts` | Hacen lo mismo. `apiReal.ts` ya está probado contra el servidor UAT. Pueden quedarse con uno de los dos (si usan sus hooks, corrijan lo de la tabla de abajo). |
+| `context/SesionContext.tsx` + `utils/almacen.ts` | `hooks/UseAuth.ts` + `components/Login.tsx` (`LoginController`) | Los dos guardan y restauran la sesión. El `LoginScreen` del mockup puede recibir `state` igual que el `LoginScreen` actual de `App.tsx`. |
 | `screens/LoginScreen.tsx` | `LoginScreen` dentro de `App.tsx` (sin estilos) | Reemplazar por el diseño del mockup. |
-| `navigation/AppNavigator.tsx` | `navigation/TabsNavigator.tsx` + `types/navigation.ts` | El mockup agrega los stacks de detalle (`Intervencion`, `Centro`, `RegistrarSensor`) y una tab bar propia. Hay que sumar esas rutas a `types/navigation.ts` (el comentario del grupo ya dice que se va a hacer). |
+| `navigation/AppNavigator.tsx` | `navigation/TabsNavigator.tsx` + `types/navigation.ts` | El mockup agrega los stacks de detalle (`Intervencion`, `Centro`, `RegistrarSensor`) y una tab bar propia. Hay que sumar esas rutas a `types/navigation.ts`. |
 | `screens/PendientesScreen.tsx` | `screens/InterventionsScreen.tsx` | Mismo propósito. |
 | `screens/CentrosScreen.tsx` | `screens/SitesScreen.tsx` | Mismo propósito. |
-| `screens/PerfilScreen.tsx` | `screens/ProfileScreen.tsx` | Mismo propósito (el grupo ya pasa `token` y `onLogout`). |
+| `screens/PerfilScreen.tsx` | `screens/ProfileScreen.tsx` | Mismo propósito. |
 
-### Nombres de campos que hay que revisar contra la API real
+### Campos confirmados con la API real (servidor UAT, `/openapi.json`)
 
-El mockup los asumió y **no son exactamente iguales a los tipos del grupo**. Antes de conectar, confirmar con la documentación del backend:
+Revisado directo contra el servidor. **Ojo, hay diferencias con los tipos del repo del grupo:**
 
-| Mockup | Hooks del grupo |
-| --- | --- |
-| `created_by`, `created_at` | `opened_by`, `opened_at` |
-| (busca el centro por `site_id` en la lista de centros) | `site_name` ya viene en la intervención |
-| `sensor_name`, `position`, `depth`, `oxygen_min`, `oxygen_max`, `status`, `last_reading: { value, at }` | revisar `SiteSensor` en `hooks/useSites.ts` |
+| Qué | La API real usa | Repo del grupo usa | Consecuencia |
+| --- | --- | --- | --- |
+| Notas al cerrar | `outcome_notes` | `notes` (`hooks/useInterventions.ts`, línea ~250) | **Las notas se pierden sin dar error**: la API ignora `notes`. Hay que cambiarlo a `outcome_notes`. |
+| Fecha en que se abrió | `created_at` | `opened_at` | Llega vacío. |
+| Quién la abrió | `opened_by` | `opened_by` | OK |
+| Nombre del centro / sensor | No vienen en la intervención (solo `site_id` y `sensor_id`) | `site_name`, `sensor_name` | Llegan vacíos: hay que buscarlos con `/sites` y `/sensors`. |
+| Sensor | `sensor_name`, `position` (`jaula`/`ponton`), `depth`, `oxygen_min`, `oxygen_max`, `status`, `transmitting`, `last_reading: { value, at }` | — | El mockup ya usa estos nombres. |
+| Rango de oxígeno invertido | Responde **422** con `oxygen_min must be below oxygen_max` | Maneja 400 y 422 | OK (el enunciado dice 400, pero la API real responde 422). |
+| `oxygen_min` | Tiene que ser **mayor que 0** (si no, 422) | — | El formulario del mockup ya lo valida. |
+| Token | JWT con `scopes: ["profile","read","field"]` y `exp` (dura ~30 min) | — | El mockup lee `scopes` para rechazar credenciales sin `field` y `exp` para cerrar la sesión cuando vence. |
 
-### Cosas del mockup que el backend real NO permite
+### "Deshacer" con la API real
 
-- **"Deshacer" del snackbar.** En el mockup existen `reopenIntervention` y `deleteSensor`, pero la API no deja reabrir intervenciones ni borrar sensores. Con la API real hay que **retrasar el envío** hasta que el snackbar desaparezca (como "deshacer envío" en Gmail): se muestra el aviso, y si pasan unos segundos sin tocar "Deshacer", recién ahí se llama a la API.
-- **Sensores recién registrados** aparecen con estado "Esperando primera lectura" (`last_reading: null`). Confirmar que la API real los devuelve así.
-
----
+La API no permite reabrir intervenciones ni borrar sensores. Por eso, en el mockup el cambio **se envía 5 segundos después** de confirmarlo: mientras tanto el snackbar muestra una barra de cuenta regresiva y "Deshacer" cancela sin enviar nada. Si el servidor responde un error (409, 422...), se muestra en la misma pantalla. Está en `screens/IntervencionScreen.tsx` y `screens/RegistrarSensorScreen.tsx` (busquen `SEGUNDOS_PARA_DESHACER`).
 
 ## 5. Qué conservar y qué no (sugerencia)
 
-**Conservar** (es el diseño): paleta de colores, `components/` completa, `utils/format.ts` (estados, orden por criticidad, fechas y números con coma), la estructura de pestañas + stacks, los patrones (bottom sheet, FAB, snackbar, pull to refresh) y los textos de error.
+**Conservar** (es el diseño): paleta de colores, `components/` completa, `utils/format.ts` (estados, orden por criticidad, fechas y números con coma), la estructura de pestañas + stacks, los patrones (bottom sheet, FAB, snackbar con "Deshacer", pull to refresh) y los textos de error.
 
-**Reemplazar o quitar** (es solo del mockup): `data/mockApi.ts`, el cuerpo de `context/SesionContext.tsx` y `context/DatosContext.tsx` (dependen del mock), el recuadro "Modo demo" y los datos inventados.
+**Decidir** (lógica): usar `data/apiReal.ts` + los contextos del mockup, o los hooks del grupo (corrigiendo `outcome_notes`, `created_at` y los nombres de centro/sensor).
+
+**Quitar si no lo quieren**: `data/mockApi.ts` y el modo de datos falsos.
+
+---
+
+## 6. Conectar a la API real
+
+1. Copiar `.env.example` como `.env` y poner la URL del API en `EXPO_PUBLIC_API_BASE_URL` (el mismo nombre que usa el repo del grupo). El `.env` no se sube.
+2. Reiniciar con `pnpm start --clear` (Expo mete la URL en el código al compilar).
+3. Entrar con las credenciales de técnico del grupo, **escribiéndolas en el login**. No se guardan en el código.
+
+**Cuidado:** el servidor UAT es compartido con otros grupos. Cerrar una intervención o registrar un sensor cambia datos que todos ven.

@@ -24,7 +24,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SesionProvider>
-        <NavigationContainer theme={tema}>
+        {/* documentTitle: título fijo de la pestaña cuando se abre en el navegador */}
+        <NavigationContainer theme={tema} documentTitle={{ formatter: () => "ULA Monitor Técnico" }}>
           <AppNavigator />
         </NavigationContainer>
       </SesionProvider>

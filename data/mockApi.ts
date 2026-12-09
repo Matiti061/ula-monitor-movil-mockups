@@ -7,7 +7,7 @@
 // - Contraseña incorrecta -> 401
 // - Usuario "admin" (credenciales del RA1): el token no trae el scope "field" -> la app no lo deja entrar
 // - Intervención #1036: otro técnico la cierra apenas se carga la lista -> al intentar cerrarla responde 409
-// - Registrar un sensor con oxygen_min >= oxygen_max -> 400
+// - Registrar un sensor con oxygen_min >= oxygen_max -> 422 (la API real responde 422, no 400 como dice el enunciado)
 
 import { aFechaApi } from "../utils/format";
 
@@ -92,17 +92,17 @@ const sensors = [
   sensor(52, 5, "Pontón C 3m", "ponton", 3, 5, 10, "no_data", 7.3, 17280),
 ];
 
-function intervencion(id, siteId, sensorId, reason, haceMin, createdBy = "admin.ula") {
+function intervencion(id, siteId, sensorId, reason, haceMin, openedBy = "admin.ula") {
   return {
     id,
     site_id: siteId,
     sensor_id: sensorId,
     reason,
     status: "open",
-    created_by: createdBy,
+    opened_by: openedBy,
     created_at: haceMinutos(haceMin),
     outcome: null,
-    notes: null,
+    outcome_notes: null,
     closed_by: null,
     closed_at: null,
   };
@@ -122,7 +122,7 @@ const interventions = [
     ...intervencion(1029, 1, 11, "Lecturas congeladas en Jaula 101 a 3 m.", 600),
     status: "closed",
     outcome: "back_online",
-    notes: "Se reinició el datalogger y volvió a transmitir.",
+    outcome_notes: "Se reinició el datalogger y volvió a transmitir.",
     closed_by: "tecnico",
     closed_at: haceMinutos(95),
   },
@@ -200,6 +200,7 @@ export async function login(username, password) {
     access_token: `mock-token-${usuario.username}`,
     token_type: "bearer",
     scope: usuario.scope,
+    expira: null,
     user: { username: usuario.username, name: usuario.nombre },
   };
 }
@@ -229,20 +230,10 @@ export async function closeIntervention(token, id, cuerpo) {
   Object.assign(encontrada, {
     status: "closed",
     outcome: cuerpo.outcome,
-    notes: cuerpo.notes || null,
+    outcome_notes: cuerpo.outcome_notes || null,
     closed_by: usuario.username,
     closed_at: aFechaApi(new Date()),
   });
-  return copia(encontrada);
-}
-
-// Solo existe en el mock, para el "Deshacer": el backend real no permite reabrir (ver README)
-export async function reopenIntervention(token, id) {
-  await esperar(350);
-  usuarioDelToken(token);
-  const encontrada = interventions.find((i) => i.id === id);
-  if (!encontrada) throw errorApi(404, "Intervention not found");
-  Object.assign(encontrada, { status: "open", outcome: null, notes: null, closed_by: null, closed_at: null });
   return copia(encontrada);
 }
 
@@ -280,17 +271,11 @@ export async function createSensor(token, body) {
   const faltan = campos.filter((campo) => body[campo] === null || body[campo] === undefined || body[campo] === "");
   if (faltan.length > 0) throw errorApi(422, `Missing fields: ${faltan.join(", ")}`);
   if (!sites.some((s) => s.id === body.site_id)) throw errorApi(404, "Site not found");
-  if (body.oxygen_min >= body.oxygen_max) throw errorApi(400, "oxygen_min must be lower than oxygen_max");
+  // Igual que la API real: estas validaciones responden 422
+  if (body.oxygen_min <= 0) throw errorApi(422, "Input should be greater than 0");
+  if (body.oxygen_min >= body.oxygen_max) throw errorApi(422, "Value error, oxygen_min must be below oxygen_max");
   // Recién instalado: todavía no tiene lecturas
   const nuevo = { id: siguienteSensorId++, ...body, status: "no_data", last_reading: null };
   sensors.push(nuevo);
   return copia(nuevo);
-}
-
-// Solo existe en el mock, para el "Deshacer": el backend real no permite borrar sensores (ver README)
-export async function deleteSensor(token, id) {
-  await esperar(350);
-  usuarioDelToken(token);
-  const indice = sensors.findIndex((s) => s.id === id);
-  if (indice >= 0) sensors.splice(indice, 1);
 }

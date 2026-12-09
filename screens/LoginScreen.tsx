@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSesion } from "../context/SesionContext";
+import { MODO_REAL } from "../data/api";
 import { colores } from "../utils/colores";
 
 // Mensaje según lo que respondió el API
@@ -70,7 +71,7 @@ function CampoLogin({ ref = null, icono, error = null, derecha = null, ...props 
 const SIN_ERRORES = { usuario: null, clave: null };
 
 export default function LoginScreen() {
-  const { iniciarSesion } = useSesion();
+  const { iniciarSesion, aviso } = useSesion();
   const insets = useSafeAreaInsets();
   const [usuario, setUsuario] = useState("");
   const [clave, setClave] = useState("");
@@ -148,6 +149,13 @@ export default function LoginScreen() {
             <Text className="mt-1 text-sm text-brand-light">Ingresa tus credenciales de técnico para continuar</Text>
           </View>
 
+          {aviso && !error ? (
+            <View accessibilityRole="alert" className="mt-5 flex-row rounded-xl border border-brand-light/60 bg-white/10 p-3">
+              <Ionicons name="time-outline" size={20} color={colores.brandLight} />
+              <Text className="ml-2 flex-1 text-sm leading-5 text-brand-gray">{aviso}</Text>
+            </View>
+          ) : null}
+
           {error ? (
             <View accessibilityRole="alert" className="mt-5 flex-row rounded-xl border border-red-400 bg-red-500/20 p-3">
               <Ionicons name="alert-circle" size={20} color="#fecaca" />
@@ -222,21 +230,25 @@ export default function LoginScreen() {
             </Text>
           </Pressable>
 
-          {/* Ayuda solo para los mockups: se quita al conectar el backend */}
-          <View className="mt-10 flex-row items-center rounded-xl border border-white/10 bg-white/5 p-3">
-            <View className="flex-1">
-              <Text className="text-xs font-bold uppercase tracking-wider text-brand-light">Modo demo · datos falsos</Text>
-              <Text className="mt-1 text-sm text-brand-gray">Técnico: tecnico / ula2026</Text>
-              <Text className="text-sm text-brand-gray">Panel RA1 (sin permiso): admin / ula2026</Text>
+          {/* Con datos falsos se muestran las credenciales de prueba. Con la API real, nunca: se escriben a mano */}
+          {MODO_REAL ? (
+            <Text className="mt-10 text-center text-xs text-brand-light">Conectado al servidor de ULA Monitors</Text>
+          ) : (
+            <View className="mt-10 flex-row items-center rounded-xl border border-white/10 bg-white/5 p-3">
+              <View className="flex-1">
+                <Text className="text-xs font-bold uppercase tracking-wider text-brand-light">Modo demo · datos falsos</Text>
+                <Text className="mt-1 text-sm text-brand-gray">Técnico: tecnico / ula2026</Text>
+                <Text className="text-sm text-brand-gray">Panel RA1 (sin permiso): admin / ula2026</Text>
+              </View>
+              <Pressable
+                onPress={usarDemo}
+                accessibilityRole="button"
+                className="ml-2 rounded-lg bg-white/10 px-3 py-2 active:bg-white/20"
+              >
+                <Text className="text-sm font-bold text-white">Usar</Text>
+              </Pressable>
             </View>
-            <Pressable
-              onPress={usarDemo}
-              accessibilityRole="button"
-              className="ml-2 rounded-lg bg-white/10 px-3 py-2 active:bg-white/20"
-            >
-              <Text className="text-sm font-bold text-white">Usar</Text>
-            </Pressable>
-          </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

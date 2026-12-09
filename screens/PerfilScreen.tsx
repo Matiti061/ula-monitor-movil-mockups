@@ -8,6 +8,7 @@ import Boton from "../components/Boton";
 import Encabezado from "../components/Encabezado";
 import { useDatos } from "../context/DatosContext";
 import { useSesion } from "../context/SesionContext";
+import { MODO_REAL } from "../data/api";
 import { colores, sombraTarjeta } from "../utils/colores";
 import { formatearHora, formatearProfundidad, nombreResultado, RESULTADOS } from "../utils/format";
 import { useAhora } from "../utils/useAhora";
@@ -44,6 +45,11 @@ export default function PerfilScreen() {
   useAhora();
 
   const usuario = sesion?.usuario;
+  // Hora en que vence el token (el servidor UAT lo entrega por ~30 minutos)
+  const vence = sesion?.expira ? new Date(sesion.expira) : null;
+  const horaVence = vence
+    ? `${String(vence.getHours()).padStart(2, "0")}:${String(vence.getMinutes()).padStart(2, "0")}`
+    : null;
   const iniciales = (usuario?.name ?? "?")
     .split(" ")
     .map((parte) => parte[0])
@@ -65,6 +71,9 @@ export default function PerfilScreen() {
               <Ionicons name="shield-checkmark-outline" size={13} color={colores.brandLight} />
               <Text className="ml-1 text-xs font-semibold text-brand-light">Permiso de técnico (field)</Text>
             </View>
+            {horaVence ? (
+              <Text className="mt-1.5 text-xs text-brand-light">La sesión vence a las {horaVence}</Text>
+            ) : null}
           </View>
         </View>
       </Encabezado>
@@ -120,7 +129,8 @@ export default function PerfilScreen() {
         />
 
         <Text className="mt-6 text-center text-xs leading-5 text-gray-500">
-          ULA Monitor · Tecnologías Web y Móviles{"\n"}Versión de prueba con datos falsos
+          ULA Monitor · Tecnologías Web y Móviles{"\n"}
+          {MODO_REAL ? "Conectado al servidor de ULA Monitors" : "Versión de prueba con datos falsos"}
         </Text>
       </ScrollView>
 

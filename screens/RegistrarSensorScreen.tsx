@@ -1,9 +1,22 @@
 // Registrar un sensor nuevo en un centro: nombre, posición, profundidad y rango de oxígeno
-// El rango lo valida el API: si el mínimo no es menor que el máximo responde 400 y se muestra en pantalla.
-// Al registrarlo, el snackbar ofrece "Deshacer" por si fue un error
+// Que el mínimo sea menor que el máximo lo valida el API (responde 422; el enunciado dice 400): se muestra aquí.
+//
+// "Deshacer": la API no permite borrar sensores, así que el registro se envía recién
+// SEGUNDOS_PARA_DESHACER después de confirmarlo. Mientras tanto el snackbar ofrece "Deshacer".
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useState } from "react";
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { usePreventRemove } from "@react-navigation/native";
+import { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AvisoError from "../components/AvisoError";
 import BarraRango from "../components/BarraRango";
@@ -19,6 +32,8 @@ const POSICIONES_FORM = [
   { valor: "jaula", texto: "Jaula" },
   { valor: "ponton", texto: "Pontón" },
 ];
+
+const SEGUNDOS_PARA_DESHACER = 5;
 
 // Mensajes de validación de cada campo (null = sin error)
 const SIN_ERRORES = { centro: null, nombre: null, profundidad: null, minimo: null, maximo: null };
@@ -67,8 +82,8 @@ function BotonPaso({ icono, descripcion, onPress }) {
 
 export default function RegistrarSensorScreen({ route, navigation }) {
   const { siteId: centroInicial = null, desde = null } = route.params ?? {};
-  const { centros, centroPorId, registrarSensor, deshacerRegistro } = useDatos();
-  const { mostrar } = useSnackbar();
+  const { centros, centroPorId, registrarSensor } = useDatos();
+  const { mostrar, ocultarAviso } = useSnackbar();
   const insets = useSafeAreaInsets();
 
   const [siteId, setSiteId] = useState(centroInicial);
@@ -79,8 +94,31 @@ export default function RegistrarSensorScreen({ route, navigation }) {
   const [maximo, setMaximo] = useState("");
   const [errores, setErrores] = useState(SIN_ERRORES);
   const [errorApi, setErrorApi] = useState(null);
-  const [enviando, setEnviando] = useState(false);
   const [hojaCentros, setHojaCentros] = useState(false);
+  // editando -> esperando (se puede deshacer) -> enviando -> listo
+  const [fase, setFase] = useState("editando");
+  const temporizador = useRef(null);
+  const registrado = useRef(null);
+  const ocupado = fase !== "editando";
+
+  // Mientras se puede deshacer o se está enviando, no se puede salir de la pantalla
+  usePreventRemove(fase === "esperando" || fase === "enviando", () => {});
+
+  // Si la pantalla se cierra por otra razón (ej. la sesión expiró), el envío pendiente se cancela
+  useEffect(() => () => clearTimeout(temporizador.current), []);
+
+  // Registrado con éxito: se va al centro con el sensor nuevo destacado
+  useEffect(() => {
+    if (fase !== "listo" || !registrado.current) return;
+    const nuevo = registrado.current;
+    registrado.current = null;
+    const destino = { siteId: nuevo.site_id, sensorNuevoId: nuevo.id };
+    if (desde === "centro") navigation.popTo("Centro", destino);
+    else navigation.replace("Centro", destino);
+    mostrar({
+      mensaje: `Sensor «${nuevo.sensor_name}» registrado en ${centroPorId(nuevo.site_id)?.name ?? "el centro"}`,
+    });
+  }, [fase, desde, navigation, mostrar, centroPorId]);
 
   const centro = siteId ? centroPorId(siteId) : null;
   const centrosOrdenados = [...centros].sort(
@@ -107,8 +145,8 @@ export default function RegistrarSensorScreen({ route, navigation }) {
     limpiarError("profundidad");
   };
 
-  // Validación local de lo básico (campos vacíos o números mal escritos).
-  // Que el mínimo sea menor que el máximo lo valida el API (responde 400)
+  // Validación local de lo básico (campos vacíos, números mal escritos, valores mayores que 0).
+  // Que el mínimo sea menor que el máximo lo valida el API (responde 422)
   const validar = () => {
     const nuevos = { ...SIN_ERRORES };
     if (!siteId) nuevos.centro = "Elige el centro donde instalaste el sensor.";
@@ -120,74 +158,99 @@ export default function RegistrarSensorScreen({ route, navigation }) {
 
     const min = leerNumero(minimo);
     if (min === null) nuevos.minimo = "Indica el mínimo.";
-    else if (Number.isNaN(min) || min < 0) nuevos.minimo = "Número no válido.";
+    else if (Number.isNaN(min)) nuevos.minimo = "Número no válido.";
+    else if (min <= 0) nuevos.minimo = "Debe ser mayor que 0.";
 
     const max = leerNumero(maximo);
     if (max === null) nuevos.maximo = "Indica el máximo.";
-    else if (Number.isNaN(max) || max < 0) nuevos.maximo = "Número no válido.";
+    else if (Number.isNaN(max)) nuevos.maximo = "Número no válido.";
+    else if (max <= 0) nuevos.maximo = "Debe ser mayor que 0.";
 
     return nuevos;
   };
 
-  const deshacer = async (nuevo) => {
-    try {
-      await deshacerRegistro(nuevo.id);
-      mostrar({ tipo: "info", mensaje: `Se quitó el sensor «${nuevo.sensor_name}»` });
-    } catch {
-      mostrar({ tipo: "error", mensaje: "No se pudo deshacer el registro" });
+  // Lo que respondió el API, mostrado en el formulario
+  const mostrarErrorApi = (err) => {
+    const texto = err.message ?? "";
+    const esRango = (err.status === 400 || err.status === 422) && /below|lower|less than|menor/i.test(texto);
+    if (esRango) {
+      setErrores({ ...SIN_ERRORES, minimo: "Debe ser menor que el máximo.", maximo: "Debe ser mayor que el mínimo." });
+      setErrorApi({
+        rango: true,
+        titulo: "Rango de oxígeno inválido",
+        mensaje: `El servidor respondió ${err.status}: el oxígeno mínimo tiene que ser menor que el máximo.`,
+      });
+    } else if (err.status === 422 && /greater than 0/i.test(texto)) {
+      setErrores({ ...SIN_ERRORES, minimo: "Debe ser mayor que 0." });
+      setErrorApi({ rango: true, titulo: "Valor no permitido", mensaje: `El servidor respondió 422: ${texto}` });
+    } else if (err.status === 403) {
+      setErrorApi({
+        titulo: "Sin permiso de técnico",
+        mensaje: "Tu sesión no tiene el permiso «field», que es necesario para registrar sensores.",
+      });
+    } else if (err.status === 404) {
+      setErrorApi({ titulo: "El centro ya no existe", mensaje: "El servidor respondió 404. Elige otro centro." });
+    } else if (err.status === 400 || err.status === 422) {
+      setErrorApi({ titulo: "El servidor rechazó los datos", mensaje: `Respondió ${err.status}: ${texto}` });
+    } else if (err.status === 0) {
+      setErrorApi({
+        titulo: "Sin conexión",
+        mensaje: "No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+      });
+    } else {
+      setErrorApi({ titulo: "No se pudo registrar", mensaje: "Ocurrió un error en el servidor. Inténtalo de nuevo." });
     }
   };
 
-  const registrar = async () => {
-    if (enviando) return;
+  const enviar = async (cuerpo) => {
+    temporizador.current = null;
+    // Ya no se puede deshacer: se quita el aviso con el botón
+    ocultarAviso();
+    setFase("enviando");
+    try {
+      registrado.current = await registrarSensor(cuerpo);
+      setFase("listo");
+    } catch (err) {
+      mostrarErrorApi(err);
+      setFase("editando");
+      // Si el técnico se cambió de pestaña mientras se enviaba, igual se entera
+      if (!navigation.isFocused()) mostrar({ tipo: "error", mensaje: `No se registró «${cuerpo.sensor_name}»` });
+    }
+  };
+
+  const deshacer = () => {
+    // Si el envío ya partió, ya no hay nada que deshacer
+    if (!temporizador.current) return;
+    clearTimeout(temporizador.current);
+    temporizador.current = null;
+    setFase("editando");
+    mostrar({ tipo: "info", mensaje: "Registro cancelado: no se envió nada." });
+  };
+
+  const registrar = () => {
+    if (fase !== "editando") return;
     Keyboard.dismiss();
     setErrorApi(null);
     const nuevos = validar();
     setErrores(nuevos);
     if (Object.values(nuevos).some(Boolean)) return;
 
-    setEnviando(true);
-    try {
-      const nuevo = await registrarSensor({
-        site_id: siteId,
-        sensor_name: nombre.trim(),
-        position: posicion,
-        depth: leerNumero(profundidad),
-        oxygen_min: leerNumero(minimo),
-        oxygen_max: leerNumero(maximo),
-      });
-
-      // Se vuelve al centro con el sensor nuevo destacado
-      const destino = { siteId, sensorNuevoId: nuevo.id };
-      if (desde === "centro") navigation.popTo("Centro", destino);
-      else navigation.replace("Centro", destino);
-
-      mostrar({
-        mensaje: `Sensor «${nuevo.sensor_name}» registrado en ${centro?.name ?? "el centro"}`,
-        accion: { etiqueta: "Deshacer", alPresionar: () => deshacer(nuevo) },
-      });
-    } catch (err) {
-      setEnviando(false);
-      if (err.status === 400) {
-        setErrores({ ...SIN_ERRORES, minimo: "Debe ser menor que el máximo.", maximo: "Debe ser mayor que el mínimo." });
-        setErrorApi({
-          rango: true,
-          titulo: "Rango de oxígeno inválido",
-          mensaje: "El servidor respondió 400: el oxígeno mínimo tiene que ser menor que el máximo.",
-        });
-      } else if (err.status === 403) {
-        setErrorApi({
-          titulo: "Sin permiso de técnico",
-          mensaje: "Tu sesión no tiene el permiso «field», que es necesario para registrar sensores.",
-        });
-      } else if (err.status === 422) {
-        setErrorApi({ titulo: "Faltan datos", mensaje: "El servidor no recibió todos los campos del sensor." });
-      } else if (err.status === 401) {
-        setErrorApi({ titulo: "Tu sesión expiró", mensaje: "Vuelve a iniciar sesión para continuar." });
-      } else {
-        setErrorApi({ titulo: "No se pudo registrar", mensaje: "Revisa tu conexión e inténtalo de nuevo." });
-      }
-    }
+    const cuerpo = {
+      site_id: siteId,
+      sensor_name: nombre.trim(),
+      position: posicion,
+      depth: leerNumero(profundidad),
+      oxygen_min: leerNumero(minimo),
+      oxygen_max: leerNumero(maximo),
+    };
+    setFase("esperando");
+    mostrar({
+      mensaje: `Registrando «${cuerpo.sensor_name}» en ${centro?.name ?? "el centro"}…`,
+      accion: { etiqueta: "Deshacer", alPresionar: deshacer },
+      duracion: SEGUNDOS_PARA_DESHACER * 1000,
+      cuentaRegresiva: true,
+    });
+    temporizador.current = setTimeout(() => enviar(cuerpo), SEGUNDOS_PARA_DESHACER * 1000);
   };
 
   // Vista previa del rango cuando los dos valores son números válidos y tienen sentido
@@ -203,7 +266,11 @@ export default function RegistrarSensorScreen({ route, navigation }) {
       keyboardVerticalOffset={insets.top + 44}
     >
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-        <View className="rounded-2xl bg-surface p-4" style={sombraTarjeta}>
+        {/* Mientras se puede deshacer o se envía, el formulario queda bloqueado */}
+        <View
+          className="rounded-2xl bg-surface p-4"
+          style={[sombraTarjeta, { pointerEvents: ocupado ? "none" : "auto", opacity: ocupado ? 0.7 : 1 }]}
+        >
           <Text className="text-sm text-gray-600">Completa los datos del sensor que acabas de instalar.</Text>
 
           {/* Centro (se elige desde un bottom sheet) */}
@@ -323,13 +390,28 @@ export default function RegistrarSensorScreen({ route, navigation }) {
           </View>
         ) : null}
 
-        <Boton
-          titulo={enviando ? "Registrando…" : "Registrar sensor"}
-          icono="add-circle-outline"
-          cargando={enviando}
-          onPress={registrar}
-          className="mt-4"
-        />
+        {fase === "esperando" ? (
+          // Ventana para deshacer: todavía no se envió nada al servidor
+          <View className="mt-4 flex-row items-center rounded-xl border border-brand-light bg-white p-3">
+            <ActivityIndicator color={colores.brand} />
+            <Text className="ml-3 flex-1 text-sm text-brand-dark">Se enviará en unos segundos. ¿Te equivocaste?</Text>
+            <Pressable
+              onPress={deshacer}
+              accessibilityRole="button"
+              className="ml-2 rounded-lg bg-brand-dark px-3 py-2 active:bg-brand"
+            >
+              <Text className="text-sm font-extrabold uppercase tracking-wider text-white">Deshacer</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Boton
+            titulo={fase === "enviando" ? "Registrando…" : "Registrar sensor"}
+            icono="add-circle-outline"
+            cargando={fase === "enviando"}
+            onPress={registrar}
+            className="mt-4"
+          />
+        )}
       </ScrollView>
 
       <BottomSheet

@@ -1,6 +1,7 @@
 // Snackbar: aviso corto en la parte de abajo después de un cambio (cerrar, registrar, deshacer...)
 // Puede traer una acción como "Deshacer" por si el técnico se equivocó, y se esconde solo a los pocos segundos.
 // Se usa desde cualquier pantalla con: const { mostrar } = useSnackbar()
+// Con cuentaRegresiva: true muestra una barra que se vacía: el tiempo que queda para tocar "Deshacer"
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
@@ -27,8 +28,12 @@ export function SnackbarProvider({ children, margenInferior = 0 }) {
   // Cuánto se levanta el FAB mientras hay un aviso (para que no quede tapado)
   const elevacionFab = useRef(new Animated.Value(0)).current;
   const altoAviso = useRef(56);
+  // 1 -> 0 durante la cuenta regresiva
+  const restante = useRef(new Animated.Value(1)).current;
   const temporizador = useRef(null);
   const temporizadorSalida = useRef(null);
+  // id del aviso que se está mostrando (para poder esconderlo desde una pantalla)
+  const avisoActual = useRef(null);
 
   const ocultar = useCallback(
     (id) => {
@@ -41,19 +46,37 @@ export function SnackbarProvider({ children, margenInferior = 0 }) {
       // Se borra al terminar la salida (solo si no apareció otro aviso mientras tanto)
       clearTimeout(temporizadorSalida.current);
       temporizadorSalida.current = setTimeout(() => {
+        if (avisoActual.current === id) avisoActual.current = null;
         setAviso((actual) => (actual && actual.id === id ? null : actual));
       }, 200);
     },
     [visible, elevacionFab]
   );
 
-  // mostrar({ mensaje, tipo: "exito" | "info" | "error", accion: { etiqueta, alPresionar }, duracion })
+  // mostrar({ mensaje, tipo: "exito" | "info" | "error", accion: { etiqueta, alPresionar }, duracion, cuentaRegresiva })
   const mostrar = useCallback(
-    ({ mensaje, tipo = "exito", accion = null, duracion = accion ? DURACION_CON_ACCION_MS : DURACION_MS }) => {
+    ({
+      mensaje,
+      tipo = "exito",
+      accion = null,
+      duracion = accion ? DURACION_CON_ACCION_MS : DURACION_MS,
+      cuentaRegresiva = false,
+    }) => {
       clearTimeout(temporizador.current);
       clearTimeout(temporizadorSalida.current);
       const id = Date.now() + Math.random();
-      setAviso({ id, mensaje, tipo, accion });
+      avisoActual.current = id;
+      setAviso({ id, mensaje, tipo, accion, cuentaRegresiva });
+      restante.stopAnimation();
+      restante.setValue(1);
+      if (cuentaRegresiva) {
+        Animated.timing(restante, {
+          toValue: 0,
+          duration: duracion,
+          easing: Easing.linear,
+          useNativeDriver: false,
+        }).start();
+      }
       setActivo(true);
       Animated.parallel([
         Animated.timing(visible, {
@@ -71,7 +94,7 @@ export function SnackbarProvider({ children, margenInferior = 0 }) {
       ]).start();
       temporizador.current = setTimeout(() => ocultar(id), duracion);
     },
-    [visible, elevacionFab, ocultar]
+    [visible, elevacionFab, ocultar, restante]
   );
 
   useEffect(
@@ -82,7 +105,12 @@ export function SnackbarProvider({ children, margenInferior = 0 }) {
     []
   );
 
-  const valor = useMemo(() => ({ mostrar, elevacionFab }), [mostrar, elevacionFab]);
+  // Esconde el aviso actual (por ejemplo, cuando ya no se puede deshacer)
+  const ocultarAviso = useCallback(() => {
+    if (avisoActual.current) ocultar(avisoActual.current);
+  }, [ocultar]);
+
+  const valor = useMemo(() => ({ mostrar, ocultarAviso, elevacionFab }), [mostrar, ocultarAviso, elevacionFab]);
 
   const esError = aviso?.tipo === "error";
 
@@ -134,6 +162,22 @@ export function SnackbarProvider({ children, margenInferior = 0 }) {
                     {aviso.accion.etiqueta}
                   </Text>
                 </Pressable>
+              ) : null}
+              {aviso.cuentaRegresiva ? (
+                <View
+                  className="absolute bottom-1.5 left-4 right-4 h-1 overflow-hidden rounded-full bg-white/15"
+                  style={{ pointerEvents: "none" }}
+                >
+                  {/* Animated.View no acepta className: el estilo va en style */}
+                  <Animated.View
+                    style={{
+                      height: 4,
+                      borderRadius: 999,
+                      backgroundColor: colores.brandLight,
+                      width: restante.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+                    }}
+                  />
+                </View>
               ) : null}
             </View>
           </Animated.View>

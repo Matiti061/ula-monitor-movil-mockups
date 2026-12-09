@@ -30,7 +30,8 @@ pnpm-debug.log*
 *.orig.*
 *.pem
 
-# Variables de entorno locales
+# Variables de entorno (la URL de la API va en .env, que no se sube)
+.env
 .env*.local
 
 # Sistema

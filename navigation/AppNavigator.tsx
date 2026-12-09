@@ -1,4 +1,5 @@
 // Toda la navegación de la app (React Navigation)
+// - Al abrir: se busca la sesión guardada (PantallaCarga)
 // - Sin sesión: solo el Login
 // - Con sesión: barra de pestañas (Pendientes, Centros, Perfil). Pendientes y Centros tienen su propio stack,
 //   así el técnico puede ir a un detalle y volver con el botón atrás sin perder la pestaña
@@ -6,6 +7,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BarraTabs, { ALTO_BARRA_TABS } from "../components/BarraTabs";
+import PantallaCarga from "../components/PantallaCarga";
 import { DatosProvider, useDatos } from "../context/DatosContext";
 import { useSesion } from "../context/SesionContext";
 import { SnackbarProvider } from "../context/SnackbarContext";
@@ -87,7 +89,10 @@ function Principal() {
 }
 
 export default function AppNavigator() {
-  const { sesion } = useSesion();
+  const { sesion, restaurando } = useSesion();
+
+  // Mientras se busca la sesión guardada no se muestra el login (evita un parpadeo)
+  if (restaurando) return <PantallaCarga />;
 
   return (
     <Raiz.Navigator id="raiz" screenOptions={{ headerShown: false }}>
